@@ -1,0 +1,8 @@
+{
+  "name": "Remix FESTIVA",
+  "description": "Todo tu evento, en un solo lugar. Plataforma integral para organizar celebraciones, cotizar proveedores, gestionar invitados, invitaciones digitales, finanzas y asistente FESTIVA IA en Guanajuato y México.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

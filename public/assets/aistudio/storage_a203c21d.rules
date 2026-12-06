@@ -1,0 +1,101 @@
+rules_version = '2';
+
+// FESTIVA - Firebase Storage Security Rules
+// Nota arquitectónica: Las reglas cross-service de Firebase Storage (firestore.get / firestore.exists)
+// únicamente consultan la base de datos '(default)' (máximo 2 lecturas por evaluación).
+// Si el proyecto utiliza una base Firestore con ID nombrado (ej. ai-studio-78e21015-ea3d-4bd8-be67-7cc1318b4dd1),
+// las colecciones de autorización (/providers y /providerListings) deben espejarse en '(default)'
+// o las subidas/lecturas deben autorizarse mediante URLs firmadas desde backend.
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Bloqueo global por defecto
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isTargetBucket() {
+      return bucket == 'gen-lang-client-0700778393.firebasestorage.app';
+    }
+
+    function isSignedInVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 128
+        && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFileName(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 180
+        && val.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    function isAllowedImage() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    function canReadListingMedia(providerId, listingId) {
+      let provider = firestore.get(/databases/(default)/documents/providers/$(providerId));
+      let listing = firestore.get(/databases/(default)/documents/providerListings/$(listingId));
+      return provider != null
+        && listing != null
+        && listing.data.providerId == providerId
+        && (
+          (
+            provider.data.approvalStatus == 'approved'
+            && listing.data.providerApproved == true
+            && listing.data.status == 'published'
+          ) || (
+            isSignedInVerified()
+            && provider.data.ownerId == request.auth.uid
+            && listing.data.ownerId == request.auth.uid
+            && !(provider.data.approvalStatus in ['suspended', 'rejected'])
+          )
+        );
+    }
+
+    function canOwnerWriteListingMedia(providerId, listingId) {
+      let provider = firestore.get(/databases/(default)/documents/providers/$(providerId));
+      let listing = firestore.get(/databases/(default)/documents/providerListings/$(listingId));
+      return isSignedInVerified()
+        && provider != null
+        && listing != null
+        && provider.data.ownerId == request.auth.uid
+        && !(provider.data.approvalStatus in ['suspended', 'rejected'])
+        && listing.data.ownerId == request.auth.uid
+        && listing.data.providerId == providerId;
+    }
+
+    // Ruta compatible con marketplaceService: providerListings/{providerId}/{listingId}/{fileName}
+    match /providerListings/{providerId}/{listingId}/{fileName} {
+      allow get: if isTargetBucket()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName)
+        && canReadListingMedia(providerId, listingId);
+
+      allow list: if false;
+
+      allow create, update: if isTargetBucket()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName)
+        && isAllowedImage()
+        && canOwnerWriteListingMedia(providerId, listingId);
+
+      allow delete: if isTargetBucket()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName)
+        && canOwnerWriteListingMedia(providerId, listingId);
+    }
+  }
+}

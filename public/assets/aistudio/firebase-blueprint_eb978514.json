@@ -1,0 +1,643 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil privado de usuario registrado en FESTIVA.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "city": { "type": "string", "maxLength": 80 },
+        "state": { "type": "string", "maxLength": 80 },
+        "accountType": { "type": "string", "enum": ["client", "provider"] },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "accountType", "createdAt", "updatedAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Registro de administradores verificados de FESTIVA.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Evento organizado por un usuario en FESTIVA.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "date": { "type": "string", "minLength": 8, "maxLength": 30 },
+        "time": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "city": { "type": "string", "maxLength": 80 },
+        "estimatedGuests": { "type": "integer" },
+        "budget": { "type": "number" },
+        "description": { "type": "string", "maxLength": 1500 },
+        "coverImage": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["planning", "confirmed", "in_progress", "completed", "cancelled"] },
+        "inviteTheme": { "type": "string", "enum": ["editorial", "jardin", "nocturno", "clasico"] },
+        "inviteMessage": { "type": "string", "maxLength": 600 },
+        "rsvpEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "date", "location", "estimatedGuests", "budget", "status", "createdAt", "updatedAt"]
+    },
+    "EventTask": {
+      "title": "EventTask",
+      "description": "Tarea o actividad del cronograma de un evento.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "timeSlot": { "type": "string", "maxLength": 20 },
+        "phase": { "type": "string", "enum": ["checklist", "timeline"] },
+        "priority": { "type": "string", "enum": ["alta", "media", "baja"] },
+        "completed": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventId", "title", "phase", "priority", "completed", "createdAt", "updatedAt"]
+    },
+    "EventExpense": {
+      "title": "EventExpense",
+      "description": "Gasto, anticipo o deuda registrada dentro de un evento.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "concept": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "providerName": { "type": "string", "maxLength": 120 },
+        "totalAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "deposit_paid", "paid", "cancelled"] },
+        "dueDate": { "type": "string", "maxLength": 30 },
+        "paymentMethod": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventId", "concept", "category", "totalAmount", "paidAmount", "status", "createdAt", "updatedAt"]
+    },
+    "EventGuest": {
+      "title": "EventGuest",
+      "description": "Invitado registrado para un evento.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "groupName": { "type": "string", "maxLength": 60 },
+        "rsvpStatus": { "type": "string", "enum": ["pending", "confirmed", "declined"] },
+        "companions": { "type": "integer" },
+        "tableId": { "type": "string", "maxLength": 128 },
+        "tableName": { "type": "string", "maxLength": 60 },
+        "checkedIn": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventId", "fullName", "rsvpStatus", "companions", "checkedIn", "createdAt", "updatedAt"]
+    },
+    "EventTable": {
+      "title": "EventTable",
+      "description": "Mesa configurada para la distribución de invitados.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "capacity": { "type": "integer" },
+        "zone": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventId", "name", "capacity", "createdAt", "updatedAt"]
+    },
+    "Provider": {
+      "title": "Provider",
+      "description": "Perfil comercial de proveedor en el Marketplace de FESTIVA.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "categoryId": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 1500 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "addressArea": { "type": "string", "maxLength": 160 },
+        "priceFrom": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MXN"] },
+        "coverImage": { "type": "string", "maxLength": 200000 },
+        "services": { "type": "array" },
+        "packages": { "type": "array" },
+        "blockedDates": { "type": "array" },
+        "availabilityNotes": { "type": "string", "maxLength": 400 },
+        "contactPhone": { "type": "string", "maxLength": 30 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "whatsapp": { "type": "string", "maxLength": 30 },
+        "approvalStatus": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "isFeatured": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "ratingAvg": { "type": "number" },
+        "reviewCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "businessName", "categoryId", "description", "city", "state", "priceFrom", "currency", "approvalStatus", "isFeatured", "isDemo", "ratingAvg", "reviewCount", "createdAt", "updatedAt"]
+    },
+    "ProviderReview": {
+      "title": "ProviderReview",
+      "description": "Reseña de cliente verificada sobre un proveedor.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "minLength": 3, "maxLength": 600 },
+        "moderationStatus": { "type": "string", "enum": ["visible", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "authorId", "authorName", "rating", "comment", "moderationStatus", "createdAt"]
+    },
+    "ProviderPhoto": {
+      "title": "ProviderPhoto",
+      "description": "Fotografía de producto o servicio ofrecido por un proveedor en FESTIVA.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "price": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 10, "maxLength": 200000 },
+        "moderationStatus": { "type": "string", "enum": ["visible", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "ownerId", "title", "imageUrl", "moderationStatus", "createdAt", "updatedAt"]
+    },
+    "ProviderListing": {
+      "title": "ProviderListing",
+      "description": "Publicación de producto o servicio ofrecido por un proveedor en el catálogo dinámico de FESTIVA.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "providerApproved": { "type": "boolean" },
+        "providerVerified": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "subcategory": { "type": "string", "maxLength": 80 },
+        "keywords": { "type": "array" },
+        "images": { "type": "array" },
+        "storagePaths": { "type": "array" },
+        "pricingType": { "type": "string", "enum": ["fixed", "from", "custom_quote"] },
+        "price": { "type": "number" },
+        "billingUnit": { "type": "string", "enum": ["evento", "persona", "hora", "pieza", "paquete", "dia"] },
+        "currency": { "type": "string", "enum": ["MXN"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serviceAreas": { "type": "array" },
+        "eventTypes": { "type": "array" },
+        "availability": { "type": "string", "enum": ["available", "limited", "by_appointment", "unavailable"] },
+        "availabilityNotes": { "type": "string", "maxLength": 400 },
+        "contractConditions": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["draft", "pending", "published", "paused", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "listingId", "providerId", "ownerId", "providerName", "providerApproved", "providerVerified",
+        "title", "description", "category", "subcategory", "images", "pricingType", "price",
+        "billingUnit", "currency", "location", "state", "serviceAreas", "eventTypes",
+        "availability", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "Quote": {
+      "title": "Quote",
+      "description": "Solicitud de cotización, propuesta comercial y contratación entre cliente y proveedor.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "eventDate": { "type": "string", "maxLength": 30 },
+        "eventLocation": { "type": "string", "maxLength": 180 },
+        "estimatedGuests": { "type": "integer" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "serviceCategory": { "type": "string", "maxLength": 60 },
+        "requestedPackage": { "type": "string", "maxLength": 120 },
+        "requestNotes": { "type": "string", "minLength": 3, "maxLength": 1000 },
+        "proposedAmount": { "type": "number" },
+        "depositRequired": { "type": "number" },
+        "proposalDetails": { "type": "string", "maxLength": 1200 },
+        "validUntil": { "type": "string", "maxLength": 30 },
+        "status": { "type": "string", "enum": ["requested", "quoted", "accepted", "rejected", "hired", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "eventName", "clientId", "clientName", "providerId", "providerOwnerId", "providerName", "requestNotes", "status", "createdAt", "updatedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Invitación digital pública compartible mediante enlace y código QR.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventName": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 60 },
+        "date": { "type": "string", "maxLength": 30 },
+        "time": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 180 },
+        "hostName": { "type": "string", "maxLength": 100 },
+        "inviteTheme": { "type": "string", "enum": ["editorial", "jardin", "nocturno", "clasico"] },
+        "inviteMessage": { "type": "string", "maxLength": 600 },
+        "rsvpEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "ownerId", "eventName", "date", "location", "inviteTheme", "rsvpEnabled", "createdAt", "updatedAt"]
+    },
+    "InvitationRsvp": {
+      "title": "InvitationRsvp",
+      "description": "Respuesta de asistencia enviada desde una invitación digital.",
+      "type": "object",
+      "properties": {
+        "invitationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "guestName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "attending": { "type": "boolean" },
+        "companions": { "type": "integer" },
+        "message": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["invitationId", "ownerId", "guestName", "attending", "companions", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Registro de pago, anticipo o solicitud de reembolso.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "quoteId": { "type": "string", "maxLength": 128 },
+        "providerName": { "type": "string", "maxLength": 120 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MXN"] },
+        "type": { "type": "string", "enum": ["deposit", "partial", "final", "refund_request"] },
+        "method": { "type": "string", "enum": ["bank_transfer", "card_gateway_pending", "cash"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "recorded", "verified", "cancelled"] },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "eventId", "amount", "currency", "type", "method", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notificación dentro de la aplicación para el usuario.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "type": { "type": "string", "enum": ["quote", "contract", "rsvp", "payment", "system", "admin"] },
+        "read": { "type": "boolean" },
+        "linkTab": { "type": "string", "maxLength": 40 },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "body", "type", "read", "createdAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Categoría oficial del marketplace de proveedores.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 60, "pattern": "^[a-z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "order": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "active", "order", "updatedAt"]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "Reporte de moderación enviado por un usuario para revisión administrativa.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "targetType": { "type": "string", "enum": ["provider", "review", "other"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "reason": { "type": "string", "minLength": 4, "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewed", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AdminLog": {
+      "title": "AdminLog",
+      "description": "Bitácora inmutable de operaciones administrativas.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetPath": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "action", "createdAt"]
+    },
+    "Contract": {
+      "title": "Contract",
+      "description": "Contrato digital individual generado automáticamente por cada contratación confirmada en FESTIVA.",
+      "type": "object",
+      "properties": {
+        "folio": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "quoteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "clientEmail": { "type": "string", "maxLength": 160 },
+        "clientPhone": { "type": "string", "maxLength": 30 },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerBusinessName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "providerEmail": { "type": "string", "maxLength": 160 },
+        "providerPhone": { "type": "string", "maxLength": 30 },
+        "providerCity": { "type": "string", "maxLength": 100 },
+        "serviceCategory": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "serviceDescription": { "type": "string", "minLength": 3, "maxLength": 2500 },
+        "eventName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "eventDate": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "eventTime": { "type": "string", "maxLength": 20 },
+        "eventLocation": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "totalAmount": { "type": "number" },
+        "depositAmount": { "type": "number" },
+        "balanceAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MXN"] },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "cancellationPolicySummary": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "termsAndObligations": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "legalNotice": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "currentVersion": { "type": "integer" },
+        "currentVersionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "currentSha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "integritySeal": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "status": {
+          "type": "string",
+          "enum": ["draft", "pending_provider", "pending_client", "formalized", "modified", "cancelled", "completed", "disputed"]
+        },
+        "clientAcceptedVersion": { "type": "integer" },
+        "providerAcceptedVersion": { "type": "integer" },
+        "clientAcceptedAtIso": { "type": "string", "maxLength": 40 },
+        "providerAcceptedAtIso": { "type": "string", "maxLength": 40 },
+        "formalizedAtIso": { "type": "string", "maxLength": 40 },
+        "cancellationReason": { "type": "string", "maxLength": 500 },
+        "cancelledByRole": { "type": "string", "enum": ["", "client", "provider", "admin"] },
+        "splitClientRefund": { "type": "number" },
+        "splitProviderPayout": { "type": "number" },
+        "splitPlatformFee": { "type": "number" },
+        "splitPolicyTier": { "type": "string", "maxLength": 160 },
+        "disputeReason": { "type": "string", "maxLength": 500 },
+        "advancedSignatureOption": { "type": "string", "maxLength": 200 },
+        "generatedAtIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "folio", "quoteId", "eventId", "clientId", "clientName",
+        "providerId", "providerOwnerId", "providerBusinessName",
+        "serviceCategory", "serviceDescription", "eventName", "eventDate", "eventLocation",
+        "totalAmount", "depositAmount", "balanceAmount", "currency",
+        "commissionRate", "commissionAmount", "cancellationPolicySummary",
+        "termsAndObligations", "legalNotice", "currentVersion", "currentVersionId",
+        "currentSha256", "integritySeal", "status", "clientAcceptedVersion",
+        "providerAcceptedVersion", "generatedAtIso", "createdAt", "updatedAt"
+      ]
+    },
+    "ContractVersion": {
+      "title": "ContractVersion",
+      "description": "Copia histórica e inmutable de cada versión de un contrato digital FESTIVA.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "folio": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "versionNumber": { "type": "integer" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdByRole": { "type": "string", "enum": ["client", "provider", "admin"] },
+        "changeSummary": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "canonicalText": { "type": "string", "minLength": 50, "maxLength": 20000 },
+        "documentSha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "integritySeal": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "totalAmount": { "type": "number" },
+        "depositAmount": { "type": "number" },
+        "balanceAmount": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "serviceDescription": { "type": "string", "minLength": 3, "maxLength": 2500 },
+        "eventDate": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "eventTime": { "type": "string", "maxLength": 20 },
+        "eventLocation": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "cancellationPolicySummary": { "type": "string", "minLength": 10, "maxLength": 2500 },
+        "termsAndObligations": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "advancedSignatureOption": { "type": "string", "maxLength": 200 },
+        "generatedAtIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "contractId", "folio", "versionNumber", "clientId", "providerOwnerId",
+        "createdByUid", "createdByRole", "changeSummary", "canonicalText",
+        "documentSha256", "integritySeal", "totalAmount", "depositAmount",
+        "balanceAmount", "commissionRate", "commissionAmount", "serviceDescription",
+        "eventDate", "eventLocation", "cancellationPolicySummary", "termsAndObligations",
+        "generatedAtIso", "createdAt"
+      ]
+    },
+    "ContractAcceptance": {
+      "title": "ContractAcceptance",
+      "description": "Constancia inmutable de aceptación electrónica individual (cliente o proveedor).",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partyRole": { "type": "string", "enum": ["client", "provider"] },
+        "acceptedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "acceptedByName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "acceptedByEmail": { "type": "string", "maxLength": 160 },
+        "checkboxConfirmed": { "type": "boolean" },
+        "expressConsentConfirmed": { "type": "boolean" },
+        "documentSha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "evidenceSeal": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "advancedSignatureRef": { "type": "string", "maxLength": 200 },
+        "legalDisclaimerAck": { "type": "boolean" },
+        "acceptedAtIso": { "type": "string", "minLength": 10, "maxLength": 40 },
+        "acceptedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "contractId", "versionId", "versionNumber", "clientId", "providerOwnerId",
+        "partyRole", "acceptedByUid", "acceptedByName", "acceptedByEmail",
+        "checkboxConfirmed", "expressConsentConfirmed", "documentSha256",
+        "evidenceSeal", "acceptedAtIso", "acceptedAt"
+      ]
+    },
+    "ContractEvent": {
+      "title": "ContractEvent",
+      "description": "Bitácora auditable de eventos, cambios de estado y verificaciones de un contrato.",
+      "type": "object",
+      "properties": {
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "folio": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "versionNumber": { "type": "integer" },
+        "eventType": {
+          "type": "string",
+          "enum": ["generated", "sent", "client_accepted", "provider_accepted", "formalized", "amended", "cancelled", "completed", "disputed", "pdf_downloaded", "integrity_verified"]
+        },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorRole": { "type": "string", "enum": ["client", "provider", "admin", "system"] },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "summary": { "type": "string", "minLength": 3, "maxLength": 400 },
+        "documentSha256": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "contractId", "folio", "clientId", "providerOwnerId", "versionNumber",
+        "eventType", "actorUid", "actorRole", "actorName", "summary", "documentSha256", "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Perfiles privados de usuario (aislados al propietario y administradores)."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Lista de administradores autorizados."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Eventos organizados por cada usuario."
+    },
+    "/events/{eventId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/EventTask" },
+      "description": "Lista de pendientes y cronograma del evento."
+    },
+    "/events/{eventId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/EventExpense" },
+      "description": "Presupuesto, gastos, anticipos y pagos del evento."
+    },
+    "/events/{eventId}/guests/{guestId}": {
+      "schema": { "$ref": "#/entities/EventGuest" },
+      "description": "Invitados y confirmaciones del evento."
+    },
+    "/events/{eventId}/tables/{tableId}": {
+      "schema": { "$ref": "#/entities/EventTable" },
+      "description": "Mesas y distribución de invitados del evento."
+    },
+    "/providers/{providerId}": {
+      "schema": { "$ref": "#/entities/Provider" },
+      "description": "Catálogo de proveedores comerciales del marketplace."
+    },
+    "/providers/{providerId}/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ProviderReview" },
+      "description": "Reseñas moderadas de proveedores."
+    },
+    "/providers/{providerId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ProviderPhoto" },
+      "description": "Fotografías de productos y servicios ofrecidos por cada proveedor."
+    },
+    "/providerListings/{listingId}": {
+      "schema": { "$ref": "#/entities/ProviderListing" },
+      "description": "Catálogo dinámico de productos y servicios publicados por proveedores en FESTIVA."
+    },
+    "/quotes/{quoteId}": {
+      "schema": { "$ref": "#/entities/Quote" },
+      "description": "Solicitudes de cotización, propuestas y contrataciones."
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Invitaciones digitales públicas compartibles por enlace o QR."
+    },
+    "/invitations/{inviteId}/rsvps/{rsvpId}": {
+      "schema": { "$ref": "#/entities/InvitationRsvp" },
+      "description": "Confirmaciones de asistencia recibidas desde invitaciones digitales."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Historial de pagos, anticipos y solicitudes de reembolso."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "Notificaciones privadas de cada usuario."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Categorías oficiales del marketplace administradas por FESTIVA."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/Report" },
+      "description": "Reportes enviados por usuarios para moderación."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLog" },
+      "description": "Registro de actividad administrativa."
+    },
+    "/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/Contract" },
+      "description": "Contratos digitales individuales por contratación entre cliente y proveedor."
+    },
+    "/contractVersions/{versionId}": {
+      "schema": { "$ref": "#/entities/ContractVersion" },
+      "description": "Versiones históricas inmutables de cada contrato con huella SHA-256."
+    },
+    "/contractAcceptances/{acceptanceId}": {
+      "schema": { "$ref": "#/entities/ContractAcceptance" },
+      "description": "Registros inmutables de aceptación electrónica independiente por parte."
+    },
+    "/contractEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ContractEvent" },
+      "description": "Historial de auditoría de eventos y trazabilidad de cada contrato."
+    }
+  }
+}

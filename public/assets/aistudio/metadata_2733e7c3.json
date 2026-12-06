@@ -1,0 +1,6 @@
+{
+  "name": "FESTIVA",
+  "description": "Todo lo que imaginas, en un solo lugar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

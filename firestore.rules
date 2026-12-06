@@ -1,0 +1,1274 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Connection health check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- GLOBAL HARDENED PRIMITIVES ---
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isVerifiedUser() { return isSignedIn() && request.auth.token.get('email_verified', false) == true; }
+    function isOwner(uid) { return isSignedIn() && request.auth.uid == uid; }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.get('super_admin', false) == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- VALIDATION BLUEPRINTS ---
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'accountType', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'city', 'state', 'accountType', 'photoURL', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isStr(data.displayName, 1, 100)
+        && isStr(data.email, 3, 160)
+        && data.accountType in ['client', 'provider', 'both']
+        && (!('phone' in data) || isStr(data.phone, 0, 30))
+        && (!('city' in data) || isStr(data.city, 0, 80))
+        && (!('state' in data) || isStr(data.state, 0, 80))
+        && (!('photoURL' in data) || isStr(data.photoURL, 0, 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 3, 160)
+        && isStr(data.grantedBy, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'category', 'date', 'location', 'estimatedGuests', 'budget', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'category', 'date', 'time', 'location', 'city',
+          'estimatedGuests', 'budget', 'description', 'coverImage', 'status',
+          'inviteTheme', 'inviteMessage', 'rsvpEnabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isStr(data.name, 2, 140)
+        && isStr(data.category, 2, 60)
+        && isStr(data.date, 8, 30)
+        && isStr(data.location, 2, 180)
+        && (!('time' in data) || isStr(data.time, 0, 20))
+        && (!('city' in data) || isStr(data.city, 0, 80))
+        && data.estimatedGuests is int && data.estimatedGuests >= 1 && data.estimatedGuests <= 50000
+        && data.budget is number && data.budget >= 0 && data.budget <= 100000000
+        && (!('description' in data) || isStr(data.description, 0, 1500))
+        && (!('coverImage' in data) || isStr(data.coverImage, 0, 500))
+        && data.status in ['planning', 'confirmed', 'in_progress', 'completed', 'cancelled']
+        && (!('inviteTheme' in data) || data.inviteTheme in ['editorial', 'jardin', 'nocturno', 'clasico'])
+        && (!('inviteMessage' in data) || isStr(data.inviteMessage, 0, 600))
+        && (!('rsvpEnabled' in data) || data.rsvpEnabled is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventTask(data) {
+      return data.keys().hasAll(['ownerId', 'eventId', 'title', 'phase', 'priority', 'completed', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'eventId', 'title', 'dueDate', 'timeSlot', 'phase', 'priority', 'completed', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.eventId)
+        && isStr(data.title, 1, 160)
+        && (!('dueDate' in data) || isStr(data.dueDate, 0, 30))
+        && (!('timeSlot' in data) || isStr(data.timeSlot, 0, 20))
+        && data.phase in ['checklist', 'timeline']
+        && data.priority in ['alta', 'media', 'baja']
+        && data.completed is bool
+        && (!('notes' in data) || isStr(data.notes, 0, 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventExpense(data) {
+      return data.keys().hasAll(['ownerId', 'eventId', 'concept', 'category', 'totalAmount', 'paidAmount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'eventId', 'concept', 'category', 'providerName', 'totalAmount', 'paidAmount', 'status', 'dueDate', 'paymentMethod', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.eventId)
+        && isStr(data.concept, 1, 140)
+        && isStr(data.category, 1, 80)
+        && (!('providerName' in data) || isStr(data.providerName, 0, 120))
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount
+        && data.status in ['pending', 'deposit_paid', 'paid', 'cancelled']
+        && (!('dueDate' in data) || isStr(data.dueDate, 0, 30))
+        && (!('paymentMethod' in data) || isStr(data.paymentMethod, 0, 50))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventGuest(data) {
+      return data.keys().hasAll(['ownerId', 'eventId', 'fullName', 'rsvpStatus', 'companions', 'checkedIn', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'eventId', 'fullName', 'phone', 'groupName', 'rsvpStatus', 'companions', 'tableId', 'tableName', 'checkedIn', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.eventId)
+        && isStr(data.fullName, 1, 120)
+        && (!('phone' in data) || isStr(data.phone, 0, 30))
+        && (!('groupName' in data) || isStr(data.groupName, 0, 60))
+        && data.rsvpStatus in ['pending', 'confirmed', 'declined']
+        && data.companions is int && data.companions >= 0 && data.companions <= 20
+        && (!('tableId' in data) || isStr(data.tableId, 0, 128))
+        && (!('tableName' in data) || isStr(data.tableName, 0, 60))
+        && data.checkedIn is bool
+        && (!('notes' in data) || isStr(data.notes, 0, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEventTable(data) {
+      return data.keys().hasAll(['ownerId', 'eventId', 'name', 'capacity', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'eventId', 'name', 'capacity', 'zone', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.eventId)
+        && isStr(data.name, 1, 60)
+        && data.capacity is int && data.capacity >= 1 && data.capacity <= 50
+        && (!('zone' in data) || isStr(data.zone, 0, 60))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProvider(data) {
+      return data.keys().hasAll(['ownerId', 'businessName', 'categoryId', 'description', 'city', 'state', 'priceFrom', 'currency', 'approvalStatus', 'isFeatured', 'isDemo', 'ratingAvg', 'reviewCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'businessName', 'categoryId', 'description', 'city', 'state', 'addressArea',
+          'priceFrom', 'currency', 'coverImage', 'services', 'packages', 'blockedDates',
+          'availabilityNotes', 'contactPhone', 'contactEmail', 'whatsapp',
+          'approvalStatus', 'isFeatured', 'isDemo', 'ratingAvg', 'reviewCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && isStr(data.businessName, 2, 120)
+        && isStr(data.categoryId, 2, 60)
+        && isStr(data.description, 10, 1500)
+        && isStr(data.city, 2, 80)
+        && isStr(data.state, 2, 80)
+        && (!('addressArea' in data) || isStr(data.addressArea, 0, 160))
+        && data.priceFrom is number && data.priceFrom >= 0 && data.priceFrom <= 10000000
+        && data.currency == 'MXN'
+        && (!('coverImage' in data) || isStr(data.coverImage, 0, 200000))
+        && (!('services' in data) || (data.services is list && data.services.size() <= 20 && (data.services.size() == 0 || data.services[0] is string)))
+        && (!('packages' in data) || (data.packages is list && data.packages.size() <= 12 && (data.packages.size() == 0 || data.packages[0] is map)))
+        && (!('blockedDates' in data) || (data.blockedDates is list && data.blockedDates.size() <= 180 && (data.blockedDates.size() == 0 || data.blockedDates[0] is string)))
+        && (!('availabilityNotes' in data) || isStr(data.availabilityNotes, 0, 400))
+        && (!('contactPhone' in data) || isStr(data.contactPhone, 0, 30))
+        && (!('contactEmail' in data) || isStr(data.contactEmail, 0, 160))
+        && (!('whatsapp' in data) || isStr(data.whatsapp, 0, 30))
+        && data.approvalStatus in ['pending', 'approved', 'rejected', 'suspended']
+        && data.isFeatured is bool
+        && data.isDemo is bool
+        && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
+        && data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 100000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['providerId', 'authorId', 'authorName', 'rating', 'comment', 'moderationStatus', 'createdAt'])
+        && data.keys().hasOnly(['providerId', 'authorId', 'authorName', 'rating', 'comment', 'moderationStatus', 'createdAt'])
+        && isValidId(data.providerId)
+        && isValidId(data.authorId)
+        && isStr(data.authorName, 1, 100)
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && isStr(data.comment, 3, 600)
+        && data.moderationStatus in ['visible', 'hidden']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidProviderPhoto(data) {
+      return data.keys().hasAll(['providerId', 'ownerId', 'title', 'imageUrl', 'moderationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['providerId', 'ownerId', 'categoryId', 'title', 'description', 'price', 'imageUrl', 'moderationStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.providerId)
+        && isValidId(data.ownerId)
+        && (!('categoryId' in data) || isStr(data.categoryId, 2, 60))
+        && isStr(data.title, 1, 120)
+        && (!('description' in data) || isStr(data.description, 0, 400))
+        && (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 10000000))
+        && isStr(data.imageUrl, 10, 200000)
+        && data.moderationStatus in ['visible', 'hidden']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProviderListing(data) {
+      return data.keys().hasAll([
+          'listingId', 'providerId', 'ownerId', 'providerName', 'providerApproved', 'providerVerified',
+          'title', 'description', 'category', 'subcategory', 'images', 'pricingType', 'price',
+          'billingUnit', 'currency', 'location', 'state', 'serviceAreas', 'eventTypes',
+          'availability', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'listingId', 'providerId', 'ownerId', 'providerName', 'providerApproved', 'providerVerified',
+          'title', 'description', 'category', 'subcategory', 'keywords', 'images', 'storagePaths',
+          'pricingType', 'price', 'billingUnit', 'currency', 'location', 'state', 'serviceAreas',
+          'eventTypes', 'availability', 'availabilityNotes', 'contractConditions', 'status',
+          'rejectionReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.listingId)
+        && isValidId(data.providerId)
+        && isValidId(data.ownerId)
+        && data.providerName is string && data.providerName.size() >= 2 && data.providerName.size() <= 120
+        && data.providerApproved is bool
+        && data.providerVerified is bool
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 140
+        && data.description is string && data.description.size() >= 10 && data.description.size() <= 2000
+        && data.category is string && data.category.size() >= 2 && data.category.size() <= 60
+        && data.subcategory is string && data.subcategory.size() <= 80
+        && (!('keywords' in data) || (data.keywords is list && data.keywords.size() <= 15 && (data.keywords.size() == 0 || (data.keywords[0] is string && data.keywords[0].size() >= 1 && data.keywords[0].size() <= 60))))
+        && data.images is list && data.images.size() <= 6 && (data.images.size() == 0 || (data.images[0] is string && data.images[0].size() >= 10 && data.images[0].size() <= 200000))
+        && (!('storagePaths' in data) || (data.storagePaths is list && data.storagePaths.size() <= 6 && (data.storagePaths.size() == 0 || (data.storagePaths[0] is string && data.storagePaths[0].size() >= 1 && data.storagePaths[0].size() <= 300))))
+        && data.pricingType in ['fixed', 'from', 'custom_quote']
+        && data.price is number && data.price >= 0 && data.price <= 10000000
+        && data.billingUnit in ['evento', 'persona', 'hora', 'pieza', 'paquete', 'dia']
+        && data.currency == 'MXN'
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 80
+        && data.state is string && data.state.size() >= 2 && data.state.size() <= 80
+        && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 20 && data.serviceAreas[0] is string && data.serviceAreas[0].size() >= 2 && data.serviceAreas[0].size() <= 80
+        && data.eventTypes is list && data.eventTypes.size() >= 1 && data.eventTypes.size() <= 15 && data.eventTypes[0] is string && data.eventTypes[0].size() >= 2 && data.eventTypes[0].size() <= 60
+        && data.availability in ['available', 'limited', 'by_appointment', 'unavailable']
+        && (!('availabilityNotes' in data) || (data.availabilityNotes is string && data.availabilityNotes.size() <= 400))
+        && (!('contractConditions' in data) || (data.contractConditions is string && data.contractConditions.size() <= 1500))
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 400))
+        && data.status in ['draft', 'pending', 'published', 'paused', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuote(data) {
+      return data.keys().hasAll(['eventId', 'eventName', 'clientId', 'clientName', 'providerId', 'providerOwnerId', 'providerName', 'requestNotes', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'eventId', 'eventName', 'eventDate', 'eventLocation', 'estimatedGuests',
+          'clientId', 'clientName', 'providerId', 'providerOwnerId', 'providerName',
+          'serviceCategory', 'requestedPackage', 'requestNotes',
+          'proposedAmount', 'depositRequired', 'proposalDetails', 'validUntil',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.eventId)
+        && isStr(data.eventName, 1, 140)
+        && (!('eventDate' in data) || isStr(data.eventDate, 0, 30))
+        && (!('eventLocation' in data) || isStr(data.eventLocation, 0, 180))
+        && (!('estimatedGuests' in data) || (data.estimatedGuests is int && data.estimatedGuests >= 1 && data.estimatedGuests <= 50000))
+        && isValidId(data.clientId)
+        && isStr(data.clientName, 1, 100)
+        && isValidId(data.providerId)
+        && isValidId(data.providerOwnerId)
+        && isStr(data.providerName, 1, 120)
+        && (!('serviceCategory' in data) || isStr(data.serviceCategory, 0, 60))
+        && (!('requestedPackage' in data) || isStr(data.requestedPackage, 0, 120))
+        && isStr(data.requestNotes, 3, 1000)
+        && (!('proposedAmount' in data) || (data.proposedAmount is number && data.proposedAmount >= 0 && data.proposedAmount <= 100000000))
+        && (!('depositRequired' in data) || (data.depositRequired is number && data.depositRequired >= 0 && data.depositRequired <= 100000000))
+        && (!('proposalDetails' in data) || isStr(data.proposalDetails, 0, 1200))
+        && (!('validUntil' in data) || isStr(data.validUntil, 0, 30))
+        && data.status in ['requested', 'quoted', 'accepted', 'rejected', 'hired', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data) {
+      return data.keys().hasAll(['eventId', 'ownerId', 'eventName', 'date', 'location', 'inviteTheme', 'rsvpEnabled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['eventId', 'ownerId', 'eventName', 'category', 'date', 'time', 'location', 'hostName', 'inviteTheme', 'inviteMessage', 'rsvpEnabled', 'createdAt', 'updatedAt'])
+        && isValidId(data.eventId)
+        && isValidId(data.ownerId)
+        && isStr(data.eventName, 2, 140)
+        && (!('category' in data) || isStr(data.category, 0, 60))
+        && isStr(data.date, 4, 30)
+        && (!('time' in data) || isStr(data.time, 0, 20))
+        && isStr(data.location, 2, 180)
+        && (!('hostName' in data) || isStr(data.hostName, 0, 100))
+        && data.inviteTheme in ['editorial', 'jardin', 'nocturno', 'clasico']
+        && (!('inviteMessage' in data) || isStr(data.inviteMessage, 0, 600))
+        && data.rsvpEnabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRsvp(data) {
+      return data.keys().hasAll(['invitationId', 'ownerId', 'guestName', 'attending', 'companions', 'createdAt'])
+        && data.keys().hasOnly(['invitationId', 'ownerId', 'guestName', 'phone', 'attending', 'companions', 'message', 'createdAt'])
+        && isValidId(data.invitationId)
+        && isValidId(data.ownerId)
+        && isStr(data.guestName, 2, 120)
+        && (!('phone' in data) || isStr(data.phone, 0, 30))
+        && data.attending is bool
+        && data.companions is int && data.companions >= 0 && data.companions <= 20
+        && (!('message' in data) || isStr(data.message, 0, 300))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['ownerId', 'eventId', 'amount', 'currency', 'type', 'method', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'eventId', 'quoteId', 'providerName', 'amount', 'currency', 'type', 'method', 'reference', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && isValidId(data.eventId)
+        && (!('quoteId' in data) || isStr(data.quoteId, 0, 128))
+        && (!('providerName' in data) || isStr(data.providerName, 0, 120))
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.currency == 'MXN'
+        && data.type in ['deposit', 'partial', 'final', 'refund_request']
+        && data.method in ['bank_transfer', 'card_gateway_pending', 'cash']
+        && (!('reference' in data) || isStr(data.reference, 0, 120))
+        && data.status in ['pending', 'recorded', 'verified', 'cancelled']
+        && (!('notes' in data) || isStr(data.notes, 0, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'body', 'type', 'read', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'body', 'type', 'read', 'linkTab', 'contractId', 'createdAt'])
+        && isValidId(data.userId)
+        && isStr(data.title, 1, 120)
+        && isStr(data.body, 1, 300)
+        && data.type in ['quote', 'contract', 'rsvp', 'payment', 'system', 'admin']
+        && data.read is bool
+        && (!('linkTab' in data) || isStr(data.linkTab, 0, 40))
+        && (!('contractId' in data) || isStr(data.contractId, 0, 128))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['slug', 'name', 'active', 'order', 'updatedAt'])
+        && data.keys().hasOnly(['slug', 'name', 'active', 'order', 'updatedAt'])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 60 && data.slug.matches('^[a-z0-9_\\-]+$')
+        && isStr(data.name, 2, 80)
+        && data.active is bool
+        && data.order is int && data.order >= 0 && data.order <= 500
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReport(data) {
+      return data.keys().hasAll(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['reporterId', 'targetType', 'targetId', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.reporterId)
+        && data.targetType in ['provider', 'review', 'other']
+        && isStr(data.targetId, 1, 128)
+        && isStr(data.reason, 4, 500)
+        && data.status in ['open', 'reviewed', 'resolved', 'dismissed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['adminUid', 'adminEmail', 'action', 'createdAt'])
+        && data.keys().hasOnly(['adminUid', 'adminEmail', 'action', 'targetPath', 'details', 'createdAt'])
+        && isValidId(data.adminUid)
+        && isStr(data.adminEmail, 3, 160)
+        && isStr(data.action, 2, 120)
+        && (!('targetPath' in data) || isStr(data.targetPath, 0, 200))
+        && (!('details' in data) || isStr(data.details, 0, 400))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContract(data) {
+      return data.commissionRate == 0.10
+        && data.currency == 'MXN'
+        && data.keys().hasOnly([
+          'folio', 'quoteId', 'eventId', 'clientId', 'clientName', 'clientEmail', 'clientPhone',
+          'providerId', 'providerOwnerId', 'providerBusinessName', 'providerEmail', 'providerPhone', 'providerCity',
+          'serviceCategory', 'serviceDescription', 'eventName', 'eventDate', 'eventTime', 'eventLocation',
+          'totalAmount', 'depositAmount', 'balanceAmount', 'currency',
+          'commissionRate', 'commissionAmount', 'cancellationPolicySummary',
+          'termsAndObligations', 'legalNotice', 'currentVersion', 'currentVersionId',
+          'currentSha256', 'integritySeal', 'status', 'clientAcceptedVersion',
+          'providerAcceptedVersion', 'clientAcceptedAtIso', 'providerAcceptedAtIso', 'formalizedAtIso',
+          'cancellationReason', 'cancelledByRole', 'splitClientRefund', 'splitProviderPayout',
+          'splitPlatformFee', 'splitPolicyTier', 'disputeReason', 'advancedSignatureOption',
+          'generatedAtIso', 'createdAt', 'updatedAt'
+        ])
+        && data.folio is string && data.folio.size() >= 8 && data.folio.size() <= 40
+        && data.quoteId is string
+        && data.eventId is string
+        && data.clientId is string
+        && data.clientName is string
+        && data.providerId is string
+        && data.providerOwnerId is string
+        && data.providerBusinessName is string
+        && data.serviceCategory is string
+        && data.serviceDescription is string && data.serviceDescription.size() >= 3 && data.serviceDescription.size() <= 2500
+        && data.eventName is string
+        && data.eventDate is string
+        && data.eventLocation is string
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= data.totalAmount
+        && data.balanceAmount is number && data.balanceAmount >= 0 && data.balanceAmount <= data.totalAmount
+        && data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= data.totalAmount
+        && data.cancellationPolicySummary is string && data.cancellationPolicySummary.size() >= 10 && data.cancellationPolicySummary.size() <= 2500
+        && data.termsAndObligations is string && data.termsAndObligations.size() >= 10 && data.termsAndObligations.size() <= 4000
+        && data.legalNotice is string && data.legalNotice.size() >= 10 && data.legalNotice.size() <= 2500
+        && data.currentVersion is int && data.currentVersion >= 1 && data.currentVersion <= 100
+        && isValidId(data.currentVersionId)
+        && data.currentSha256 is string && data.currentSha256.size() == 64
+        && data.integritySeal is string && data.integritySeal.size() >= 64 && data.integritySeal.size() <= 128
+        && data.status in ['draft', 'pending_provider', 'pending_client', 'formalized', 'modified', 'cancelled', 'completed', 'disputed']
+        && data.clientAcceptedVersion is int && data.clientAcceptedVersion >= 0 && data.clientAcceptedVersion <= data.currentVersion
+        && data.providerAcceptedVersion is int && data.providerAcceptedVersion >= 0 && data.providerAcceptedVersion <= data.currentVersion
+        && (!('cancelledByRole' in data) || data.cancelledByRole in ['', 'client', 'provider', 'admin'])
+        && (!('splitClientRefund' in data) || (data.splitClientRefund is number && data.splitClientRefund >= 0))
+        && (!('splitProviderPayout' in data) || (data.splitProviderPayout is number && data.splitProviderPayout >= 0))
+        && (!('splitPlatformFee' in data) || (data.splitPlatformFee is number && data.splitPlatformFee >= 0))
+        && (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 500))
+        && (!('disputeReason' in data) || (data.disputeReason is string && data.disputeReason.size() <= 500))
+        && data.generatedAtIso is string
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContractVersion(data) {
+      return data.commissionRate == 0.10
+        && data.keys().hasAll([
+          'contractId', 'folio', 'versionNumber', 'clientId', 'providerOwnerId',
+          'createdByUid', 'createdByRole', 'changeSummary', 'canonicalText',
+          'documentSha256', 'integritySeal', 'totalAmount', 'depositAmount',
+          'balanceAmount', 'commissionRate', 'commissionAmount', 'serviceDescription',
+          'eventDate', 'eventLocation', 'cancellationPolicySummary', 'termsAndObligations',
+          'generatedAtIso', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'contractId', 'folio', 'versionNumber', 'clientId', 'providerOwnerId',
+          'createdByUid', 'createdByRole', 'changeSummary', 'canonicalText',
+          'documentSha256', 'integritySeal', 'totalAmount', 'depositAmount',
+          'balanceAmount', 'commissionRate', 'commissionAmount', 'serviceDescription',
+          'eventDate', 'eventTime', 'eventLocation', 'cancellationPolicySummary', 'termsAndObligations',
+          'advancedSignatureOption', 'generatedAtIso', 'createdAt'
+        ])
+        && isValidId(data.contractId)
+        && data.folio is string && data.folio.size() >= 8 && data.folio.size() <= 40
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 100
+        && data.clientId is string && data.clientId.size() <= 128
+        && data.providerOwnerId is string && data.providerOwnerId.size() <= 128
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdByRole in ['client', 'provider', 'admin']
+        && data.changeSummary is string && data.changeSummary.size() >= 3 && data.changeSummary.size() <= 400
+        && data.canonicalText is string && data.canonicalText.size() >= 50 && data.canonicalText.size() <= 20000
+        && data.documentSha256 is string && data.documentSha256.size() == 64
+        && data.integritySeal is string && data.integritySeal.size() >= 64 && data.integritySeal.size() <= 128
+        && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+        && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= data.totalAmount
+        && data.balanceAmount is number && data.balanceAmount >= 0 && data.balanceAmount <= data.totalAmount
+        && data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= data.totalAmount
+        && data.serviceDescription is string && data.serviceDescription.size() >= 3 && data.serviceDescription.size() <= 2500
+        && data.eventDate is string && data.eventDate.size() <= 30
+        && data.eventLocation is string && data.eventLocation.size() <= 200
+        && data.cancellationPolicySummary is string && data.cancellationPolicySummary.size() >= 10 && data.cancellationPolicySummary.size() <= 2500
+        && data.termsAndObligations is string && data.termsAndObligations.size() >= 10 && data.termsAndObligations.size() <= 4000
+        && data.generatedAtIso is string && data.generatedAtIso.size() <= 40
+        && data.createdAt is timestamp;
+    }
+
+    function isValidContractAcceptance(data) {
+      return data.keys().hasAll([
+          'contractId', 'versionId', 'versionNumber', 'clientId', 'providerOwnerId',
+          'partyRole', 'acceptedByUid', 'acceptedByName', 'acceptedByEmail',
+          'checkboxConfirmed', 'expressConsentConfirmed', 'documentSha256',
+          'evidenceSeal', 'acceptedAtIso', 'acceptedAt'
+        ])
+        && data.keys().hasOnly([
+          'contractId', 'versionId', 'versionNumber', 'clientId', 'providerOwnerId',
+          'partyRole', 'acceptedByUid', 'acceptedByName', 'acceptedByEmail',
+          'checkboxConfirmed', 'expressConsentConfirmed', 'documentSha256',
+          'evidenceSeal', 'advancedSignatureRef', 'legalDisclaimerAck', 'acceptedAtIso', 'acceptedAt'
+        ])
+        && isValidId(data.contractId)
+        && isValidId(data.versionId)
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 100
+        && isValidId(data.clientId)
+        && isValidId(data.providerOwnerId)
+        && data.partyRole in ['client', 'provider']
+        && isValidId(data.acceptedByUid)
+        && data.acceptedByName is string && data.acceptedByName.size() >= 1 && data.acceptedByName.size() <= 120
+        && data.acceptedByEmail is string && data.acceptedByEmail.size() >= 3 && data.acceptedByEmail.size() <= 160
+        && data.checkboxConfirmed is bool
+        && data.expressConsentConfirmed is bool
+        && data.documentSha256 is string && data.documentSha256.size() == 64
+        && data.evidenceSeal is string && data.evidenceSeal.size() >= 64 && data.evidenceSeal.size() <= 128
+        && (!('advancedSignatureRef' in data) || (data.advancedSignatureRef is string && data.advancedSignatureRef.size() <= 200))
+        && (!('legalDisclaimerAck' in data) || data.legalDisclaimerAck is bool)
+        && data.acceptedAtIso is string && data.acceptedAtIso.size() >= 10 && data.acceptedAtIso.size() <= 40
+        && data.acceptedAt is timestamp;
+    }
+
+    function isValidContractEvent(data) {
+      return data.keys().hasAll([
+          'contractId', 'folio', 'clientId', 'providerOwnerId', 'versionNumber',
+          'eventType', 'actorUid', 'actorRole', 'actorName', 'summary', 'documentSha256', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'contractId', 'folio', 'clientId', 'providerOwnerId', 'versionNumber',
+          'eventType', 'actorUid', 'actorRole', 'actorName', 'summary', 'documentSha256', 'createdAt'
+        ])
+        && isValidId(data.contractId)
+        && isStr(data.folio, 8, 40)
+        && isValidId(data.clientId)
+        && isValidId(data.providerOwnerId)
+        && data.versionNumber is int && data.versionNumber >= 1 && data.versionNumber <= 100
+        && data.eventType in ['generated', 'sent', 'client_accepted', 'provider_accepted', 'formalized', 'amended', 'cancelled', 'completed', 'disputed', 'pdf_downloaded', 'integrity_verified']
+        && isValidId(data.actorUid)
+        && data.actorRole in ['client', 'provider', 'admin', 'system']
+        && isStr(data.actorName, 1, 120)
+        && isStr(data.summary, 3, 400)
+        && isStr(data.documentSha256, 64, 64)
+        && data.createdAt is timestamp;
+    }
+
+    // --- COLLECTION RULES ---
+
+    // 1. Users (PII Isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && (isOwner(userId) || isAdmin())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'city', 'state', 'accountType', 'photoURL', 'updatedAt']);
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 2. Admins
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminUid) && isAdmin() && isValidAdminMember(incoming()) && incoming().uid == adminUid && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(adminUid) && isAdmin();
+    }
+
+    // 3. Events & Subcollections (Master Gate + No get() in list)
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(eventId)
+        && isValidEvent(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && !(existing().status in ['completed', 'cancelled'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'date', 'time', 'location', 'city',
+              'estimatedGuests', 'budget', 'description', 'coverImage', 'status',
+              'inviteTheme', 'inviteMessage', 'rsvpEnabled', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(eventId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /tasks/{taskId} {
+        allow get: if isValidId(eventId) && isValidId(taskId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(taskId)
+          && isValidEventTask(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().eventId == eventId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(taskId)
+          && isValidEventTask(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().eventId == existing().eventId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'dueDate', 'timeSlot', 'phase', 'priority', 'completed', 'notes', 'updatedAt'])));
+        allow delete: if isValidId(eventId) && isValidId(taskId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(eventId) && isValidId(expenseId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(expenseId)
+          && isValidEventExpense(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().eventId == eventId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(expenseId)
+          && isValidEventExpense(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().eventId == existing().eventId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (existing().ownerId == request.auth.uid && existing().status != 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['concept', 'category', 'providerName', 'totalAmount', 'paidAmount', 'status', 'dueDate', 'paymentMethod', 'updatedAt'])));
+        allow delete: if isValidId(eventId) && isValidId(expenseId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /guests/{guestId} {
+        allow get: if isValidId(eventId) && isValidId(guestId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(guestId)
+          && isValidEventGuest(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().eventId == eventId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(guestId)
+          && isValidEventGuest(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().eventId == existing().eventId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'groupName', 'rsvpStatus', 'companions', 'tableId', 'tableName', 'checkedIn', 'notes', 'updatedAt'])));
+        allow delete: if isValidId(eventId) && isValidId(guestId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+
+      match /tables/{tableId} {
+        allow get: if isValidId(eventId) && isValidId(tableId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(tableId)
+          && isValidEventTable(incoming())
+          && incoming().ownerId == request.auth.uid
+          && incoming().eventId == eventId
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/events/$(eventId)).data.ownerId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(eventId) && isValidId(tableId)
+          && isValidEventTable(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().eventId == existing().eventId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'capacity', 'zone', 'updatedAt'])));
+        allow delete: if isValidId(eventId) && isValidId(tableId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 4. Providers Marketplace & Reviews
+    match /providers/{providerId} {
+      allow get: if isValidId(providerId) && (existing().approvalStatus == 'approved' || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())));
+      allow list: if existing().approvalStatus == 'approved' || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+      allow create: if isVerifiedUser()
+        && isValidId(providerId)
+        && isValidProvider(incoming())
+        && (
+          isAdmin() || (
+            incoming().ownerId == request.auth.uid
+            && incoming().approvalStatus == 'pending'
+            && incoming().isFeatured == false
+            && incoming().isDemo == false
+            && incoming().ratingAvg == 0
+            && incoming().reviewCount == 0
+          )
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(providerId)
+        && isValidProvider(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && incoming().approvalStatus == existing().approvalStatus
+            && incoming().isFeatured == existing().isFeatured
+            && incoming().isDemo == existing().isDemo
+            && incoming().ratingAvg == existing().ratingAvg
+            && incoming().reviewCount == existing().reviewCount
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'businessName', 'categoryId', 'description', 'city', 'state', 'addressArea',
+              'priceFrom', 'coverImage', 'services', 'packages', 'blockedDates',
+              'availabilityNotes', 'contactPhone', 'contactEmail', 'whatsapp', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(providerId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /reviews/{reviewId} {
+        allow get: if isValidId(providerId) && isValidId(reviewId) && (existing().moderationStatus == 'visible' || isAdmin());
+        allow list: if existing().moderationStatus == 'visible' || isAdmin();
+        allow create: if isVerifiedUser()
+          && isValidId(providerId) && isValidId(reviewId)
+          && isValidReview(incoming())
+          && incoming().providerId == providerId
+          && incoming().authorId == request.auth.uid
+          && incoming().moderationStatus == 'visible'
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/providers/$(providerId));
+        allow update: if isVerifiedUser()
+          && isValidId(providerId) && isValidId(reviewId)
+          && isValidReview(incoming())
+          && isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus']);
+        allow delete: if isValidId(providerId) && isValidId(reviewId) && isVerifiedUser() && (existing().authorId == request.auth.uid || isAdmin());
+      }
+
+      match /photos/{photoId} {
+        allow get: if isValidId(providerId) && isValidId(photoId) && (existing().moderationStatus == 'visible' || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())));
+        allow list: if existing().moderationStatus == 'visible' || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+        allow create: if isVerifiedUser()
+          && isValidId(providerId) && isValidId(photoId)
+          && isValidProviderPhoto(incoming())
+          && incoming().providerId == providerId
+          && incoming().ownerId == request.auth.uid
+          && incoming().moderationStatus == 'visible'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/providers/$(providerId))
+          && get(/databases/$(database)/documents/providers/$(providerId)).data.ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'suspended'
+          && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'rejected';
+        allow update: if isVerifiedUser()
+          && isValidId(providerId) && isValidId(photoId)
+          && isValidProviderPhoto(incoming())
+          && incoming().providerId == existing().providerId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() || (
+              existing().ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'suspended'
+              && incoming().moderationStatus == existing().moderationStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'title', 'description', 'price', 'imageUrl', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(providerId) && isValidId(photoId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 4B. Provider Dynamic Product & Service Listings
+    function listingProviderCreateValid(inData) {
+      let prov = get(/databases/$(database)/documents/providers/$(inData.providerId)).data;
+      return inData.ownerId == request.auth.uid
+        && prov.ownerId == request.auth.uid
+        && prov.approvalStatus != 'suspended'
+        && prov.approvalStatus != 'rejected'
+        && inData.status != 'rejected'
+        && (
+          (
+            prov.approvalStatus == 'approved'
+            && inData.status in ['draft', 'pending', 'published', 'paused']
+            && inData.providerApproved == true
+            && inData.providerVerified == true
+          ) || (
+            prov.approvalStatus == 'pending'
+            && inData.status in ['draft', 'pending']
+            && inData.providerApproved == false
+            && inData.providerVerified == false
+          )
+        );
+    }
+
+    function listingProviderUpdateValid(inData, exData) {
+      let prov = get(/databases/$(database)/documents/providers/$(exData.providerId)).data;
+      return exData.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/providers/$(exData.providerId))
+        && prov.ownerId == request.auth.uid
+        && prov.approvalStatus != 'suspended'
+        && prov.approvalStatus != 'rejected'
+        && inData.status != 'rejected'
+        && !(exData.status == 'rejected' && inData.status == 'published')
+        && (
+          (
+            prov.approvalStatus == 'approved'
+            && inData.status in ['draft', 'pending', 'published', 'paused']
+            && inData.providerApproved == true
+            && inData.providerVerified == true
+          ) || (
+            prov.approvalStatus == 'pending'
+            && inData.status in ['draft', 'pending', 'paused']
+            && inData.providerApproved == false
+            && inData.providerVerified == false
+          )
+        )
+        && inData.diff(exData).affectedKeys().hasOnly([
+          'providerName', 'providerApproved', 'providerVerified',
+          'title', 'description', 'category', 'subcategory', 'keywords',
+          'images', 'storagePaths', 'pricingType', 'price', 'billingUnit',
+          'location', 'state', 'serviceAreas', 'eventTypes',
+          'availability', 'availabilityNotes', 'contractConditions', 'status', 'updatedAt'
+        ]);
+    }
+
+    function canCreateProviderListing(inData, listingId) {
+      return isVerifiedUser()
+        && isValidId(listingId)
+        && isValidProviderListing(inData)
+        && inData.listingId == listingId
+        && inData.createdAt == request.time
+        && inData.updatedAt == request.time
+        && exists(/databases/$(database)/documents/providers/$(inData.providerId))
+        && (isAdmin() || listingProviderCreateValid(inData));
+    }
+
+    function canUpdateProviderListing(inData, exData, listingId) {
+      return isVerifiedUser()
+        && isValidId(listingId)
+        && isValidProviderListing(inData)
+        && inData.listingId == exData.listingId
+        && inData.providerId == exData.providerId
+        && inData.ownerId == exData.ownerId
+        && inData.createdAt == exData.createdAt
+        && inData.updatedAt == request.time
+        && (isAdmin() || listingProviderUpdateValid(inData, exData));
+    }
+
+    match /providerListings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        (existing().status == 'published' && existing().providerApproved == true) ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if (existing().status == 'published' && existing().providerApproved == true)
+        || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()));
+      allow create: if canCreateProviderListing(request.resource.data, listingId);
+      allow update: if canUpdateProviderListing(request.resource.data, resource.data, listingId);
+      allow delete: if isValidId(listingId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // 5. Quotes & Hiring
+    match /quotes/{quoteId} {
+      allow get: if isValidId(quoteId) && isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(quoteId)
+        && isValidQuote(incoming())
+        && incoming().clientId == request.auth.uid
+        && incoming().status == 'requested'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/events/$(incoming().eventId))
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/providers/$(incoming().providerId))
+        && get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.ownerId == incoming().providerOwnerId;
+      allow update: if isVerifiedUser()
+        && isValidId(quoteId)
+        && isValidQuote(incoming())
+        && incoming().clientId == existing().clientId
+        && incoming().providerId == existing().providerId
+        && incoming().providerOwnerId == existing().providerOwnerId
+        && incoming().eventId == existing().eventId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            !(existing().status in ['rejected', 'cancelled']) && (
+              // Action 1: Provider submits or updates commercial quote
+              (
+                existing().providerOwnerId == request.auth.uid
+                && existing().status in ['requested', 'quoted']
+                && incoming().status == 'quoted'
+                && incoming().diff(existing()).affectedKeys().hasOnly(['proposedAmount', 'depositRequired', 'proposalDetails', 'validUntil', 'status', 'updatedAt'])
+              ) ||
+              // Action 2: Client responds (accepts, rejects, hires, or cancels)
+              (
+                existing().clientId == request.auth.uid
+                && (
+                  (existing().status == 'requested' && incoming().status == 'cancelled') ||
+                  (existing().status == 'quoted' && incoming().status in ['accepted', 'rejected', 'hired']) ||
+                  (existing().status == 'accepted' && incoming().status in ['hired', 'cancelled'])
+                )
+                && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(quoteId) && isAdmin();
+    }
+
+    // 6. Public Digital Invitations & RSVPs
+    match /invitations/{inviteId} {
+      allow get: if isValidId(inviteId);
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidInvitation(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(inviteId)
+        && isValidInvitation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().eventId == existing().eventId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['eventName', 'category', 'date', 'time', 'location', 'hostName', 'inviteTheme', 'inviteMessage', 'rsvpEnabled', 'updatedAt'])));
+      allow delete: if isValidId(inviteId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /rsvps/{rsvpId} {
+        allow get: if isValidId(inviteId) && isValidId(rsvpId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+        allow create: if isValidId(inviteId) && isValidId(rsvpId)
+          && isValidRsvp(incoming())
+          && incoming().invitationId == inviteId
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/invitations/$(inviteId)).data.rsvpEnabled == true
+          && incoming().ownerId == get(/databases/$(database)/documents/invitations/$(inviteId)).data.ownerId;
+        allow update: if false;
+        allow delete: if isValidId(inviteId) && isValidId(rsvpId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 7. Transactions Ledger
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.ownerId == request.auth.uid;
+      allow update: if isVerifiedUser()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().eventId == existing().eventId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || (existing().ownerId == request.auth.uid && existing().status != 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reference', 'notes', 'updatedAt'])));
+      allow delete: if isValidId(txId) && isAdmin();
+    }
+
+    // 8. Notifications (allows verified counterparty contract notifications)
+    function isCounterpartyContractNotif(inData) {
+      let ct = get(/databases/$(database)/documents/contracts/$(inData.contractId)).data;
+      return inData.type == 'contract'
+        && ('contractId' in inData)
+        && isValidId(inData.contractId)
+        && exists(/databases/$(database)/documents/contracts/$(inData.contractId))
+        && (
+          (ct.clientId == request.auth.uid && inData.userId == ct.providerOwnerId) ||
+          (ct.providerOwnerId == request.auth.uid && inData.userId == ct.clientId)
+        );
+    }
+
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && (
+          request.resource.data.userId == request.auth.uid ||
+          isAdmin() ||
+          isCounterpartyContractNotif(request.resource.data)
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && (isOwner(existing().userId) || isAdmin())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notifId) && isVerifiedUser() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 9. Marketplace Categories (Admin managed)
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create, update: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming()) && incoming().updatedAt == request.time;
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    // 10. Moderation Reports
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId)
+        && isAdmin()
+        && isValidReport(incoming())
+        && !(existing().status in ['resolved', 'dismissed'])
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isValidId(reportId) && isAdmin();
+    }
+
+    // 11. Admin Audit Logs (Immutable)
+    match /adminLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isAdmin() && isValidAdminLog(incoming()) && incoming().adminUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // 12. Digital Contracts (Strict participant isolation & post-acceptance immutability)
+    function contractMatchesQuote(inData) {
+      let q = get(/databases/$(database)/documents/quotes/$(inData.quoteId)).data;
+      return q.clientId == inData.clientId && q.providerOwnerId == inData.providerOwnerId;
+    }
+
+    function canCreateContract(inData, contractId) {
+      return isVerifiedUser()
+        && isValidId(contractId)
+        && isValidContract(inData)
+        && (inData.clientId == request.auth.uid || inData.providerOwnerId == request.auth.uid || isAdmin())
+        && inData.currentVersion == 1
+        && inData.clientAcceptedVersion == 0
+        && inData.providerAcceptedVersion == 0
+        && inData.status in ['draft', 'pending_provider', 'pending_client']
+        && inData.createdAt == request.time
+        && inData.updatedAt == request.time
+        && exists(/databases/$(database)/documents/quotes/$(inData.quoteId))
+        && contractMatchesQuote(inData);
+    }
+
+    function canPartyUpdateContract(inData, exData) {
+      return (exData.clientId == request.auth.uid || exData.providerOwnerId == request.auth.uid)
+        && (
+          // Action 1: Edit draft before any acceptance
+          (
+            exData.status == 'draft'
+            && exData.clientAcceptedVersion == 0
+            && exData.providerAcceptedVersion == 0
+            && inData.currentVersion == exData.currentVersion
+            && inData.clientAcceptedVersion == 0
+            && inData.providerAcceptedVersion == 0
+            && inData.status in ['draft', 'pending_provider', 'pending_client']
+            && inData.diff(exData).affectedKeys().hasOnly([
+              'serviceDescription', 'eventDate', 'eventTime', 'eventLocation',
+              'totalAmount', 'depositAmount', 'balanceAmount', 'commissionAmount',
+              'cancellationPolicySummary', 'termsAndObligations',
+              'currentSha256', 'integritySeal', 'advancedSignatureOption', 'status', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Emit new version (amendment) — resets both acceptances so both parties must re-accept
+          (
+            !(exData.status in ['cancelled', 'completed'])
+            && inData.currentVersion == exData.currentVersion + 1
+            && inData.currentVersionId != exData.currentVersionId
+            && inData.clientAcceptedVersion == 0
+            && inData.providerAcceptedVersion == 0
+            && (!('clientAcceptedAtIso' in inData) || inData.clientAcceptedAtIso == '')
+            && (!('providerAcceptedAtIso' in inData) || inData.providerAcceptedAtIso == '')
+            && (!('formalizedAtIso' in inData) || inData.formalizedAtIso == '')
+            && inData.status == 'modified'
+            && inData.diff(exData).affectedKeys().hasOnly([
+              'serviceDescription', 'eventDate', 'eventTime', 'eventLocation',
+              'totalAmount', 'depositAmount', 'balanceAmount', 'commissionAmount',
+              'cancellationPolicySummary', 'termsAndObligations',
+              'currentVersion', 'currentVersionId', 'currentSha256', 'integritySeal',
+              'status', 'clientAcceptedVersion', 'providerAcceptedVersion',
+              'clientAcceptedAtIso', 'providerAcceptedAtIso', 'formalizedAtIso',
+              'advancedSignatureOption', 'generatedAtIso', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Client electronic acceptance on currentVersion
+          (
+            exData.clientId == request.auth.uid
+            && !(exData.status in ['cancelled', 'completed'])
+            && exData.clientAcceptedVersion < exData.currentVersion
+            && inData.clientAcceptedVersion == exData.currentVersion
+            && inData.clientAcceptedAtIso is string && inData.clientAcceptedAtIso.size() >= 10
+            && (
+              (exData.providerAcceptedVersion == exData.currentVersion && inData.status == 'formalized' && inData.formalizedAtIso is string && inData.formalizedAtIso.size() >= 10) ||
+              (exData.providerAcceptedVersion < exData.currentVersion && inData.status == 'pending_provider')
+            )
+            && inData.diff(exData).affectedKeys().hasOnly(['clientAcceptedVersion', 'clientAcceptedAtIso', 'formalizedAtIso', 'status', 'updatedAt'])
+          ) ||
+          // Action 4: Provider electronic acceptance on currentVersion
+          (
+            exData.providerOwnerId == request.auth.uid
+            && !(exData.status in ['cancelled', 'completed'])
+            && exData.providerAcceptedVersion < exData.currentVersion
+            && inData.providerAcceptedVersion == exData.currentVersion
+            && inData.providerAcceptedAtIso is string && inData.providerAcceptedAtIso.size() >= 10
+            && (
+              (exData.clientAcceptedVersion == exData.currentVersion && inData.status == 'formalized' && inData.formalizedAtIso is string && inData.formalizedAtIso.size() >= 10) ||
+              (exData.clientAcceptedVersion < exData.currentVersion && inData.status == 'pending_client')
+            )
+            && inData.diff(exData).affectedKeys().hasOnly(['providerAcceptedVersion', 'providerAcceptedAtIso', 'formalizedAtIso', 'status', 'updatedAt'])
+          ) ||
+          // Action 5: Cancellation with split breakdown
+          (
+            !(exData.status in ['cancelled', 'completed'])
+            && inData.status == 'cancelled'
+            && inData.cancellationReason is string && inData.cancellationReason.size() >= 4
+            && (
+              (inData.cancelledByRole == 'client' && exData.clientId == request.auth.uid) ||
+              (inData.cancelledByRole == 'provider' && exData.providerOwnerId == request.auth.uid)
+            )
+            && ('splitClientRefund' in inData)
+            && ('splitProviderPayout' in inData)
+            && ('splitPlatformFee' in inData)
+            && inData.diff(exData).affectedKeys().hasOnly([
+              'status', 'cancellationReason', 'cancelledByRole',
+              'splitClientRefund', 'splitProviderPayout', 'splitPlatformFee',
+              'splitPolicyTier', 'updatedAt'
+            ])
+          ) ||
+          // Action 6: Mark formalized contract completed
+          (
+            exData.status == 'formalized'
+            && inData.status == 'completed'
+            && inData.diff(exData).affectedKeys().hasOnly(['status', 'updatedAt'])
+          ) ||
+          // Action 7: Open dispute
+          (
+            exData.status in ['formalized', 'pending_client', 'pending_provider', 'modified']
+            && inData.status == 'disputed'
+            && inData.disputeReason is string && inData.disputeReason.size() >= 4
+            && inData.diff(exData).affectedKeys().hasOnly(['status', 'disputeReason', 'updatedAt'])
+          )
+        );
+    }
+
+    function adminContractImmutablesMatch(inData, exData) {
+      return inData.folio == exData.folio
+        && inData.quoteId == exData.quoteId
+        && inData.clientId == exData.clientId
+        && inData.providerOwnerId == exData.providerOwnerId
+        && inData.createdAt == exData.createdAt;
+    }
+
+    function canUpdateContract(inData, exData, contractId) {
+      return isVerifiedUser()
+        && isValidId(contractId)
+        && isValidContract(inData)
+        && inData.updatedAt == request.time
+        && (
+          (isAdmin() && adminContractImmutablesMatch(inData, exData)) ||
+          canPartyUpdateContract(inData, exData)
+        );
+    }
+
+    match /contracts/{contractId} {
+      allow get: if isValidId(contractId) && isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow create: if canCreateContract(request.resource.data, contractId);
+      allow update: if canUpdateContract(request.resource.data, resource.data, contractId);
+      allow delete: if isValidId(contractId) && isAdmin();
+    }
+
+    // 13. Immutable Contract Versions (Write-Once)
+    function contractVersionMatchesParent(inData) {
+      let ct = get(/databases/$(database)/documents/contracts/$(inData.contractId)).data;
+      return ct.clientId == inData.clientId && ct.providerOwnerId == inData.providerOwnerId;
+    }
+
+    function canCreateContractVersion(inData, versionId) {
+      return isVerifiedUser()
+        && isValidId(versionId)
+        && isValidContractVersion(inData)
+        && (inData.clientId == request.auth.uid || inData.providerOwnerId == request.auth.uid || isAdmin())
+        && inData.createdByUid == request.auth.uid
+        && inData.createdAt == request.time
+        && exists(/databases/$(database)/documents/contracts/$(inData.contractId))
+        && contractVersionMatchesParent(inData);
+    }
+
+    match /contractVersions/{versionId} {
+      allow get: if isValidId(versionId) && isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow create: if canCreateContractVersion(request.resource.data, versionId);
+      allow update, delete: if false;
+    }
+
+    // 14. Immutable Electronic Acceptances (Write-Once)
+    function contractAcceptanceMatchesParent(inData) {
+      let ct = get(/databases/$(database)/documents/contracts/$(inData.contractId)).data;
+      return ct.clientId == inData.clientId
+        && ct.providerOwnerId == inData.providerOwnerId
+        && ct.currentVersion == inData.versionNumber
+        && ct.currentSha256 == inData.documentSha256
+        && !(ct.status in ['cancelled', 'completed'])
+        && (
+          (inData.partyRole == 'client' && ct.clientId == request.auth.uid) ||
+          (inData.partyRole == 'provider' && ct.providerOwnerId == request.auth.uid)
+        );
+    }
+
+    function canCreateContractAcceptance(inData, acceptanceId) {
+      return isVerifiedUser()
+        && isValidId(acceptanceId)
+        && isValidContractAcceptance(inData)
+        && inData.acceptedByUid == request.auth.uid
+        && inData.checkboxConfirmed == true
+        && inData.expressConsentConfirmed == true
+        && inData.acceptedAt == request.time
+        && exists(/databases/$(database)/documents/contracts/$(inData.contractId))
+        && contractAcceptanceMatchesParent(inData);
+    }
+
+    match /contractAcceptances/{acceptanceId} {
+      allow get: if isValidId(acceptanceId) && isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow create: if canCreateContractAcceptance(request.resource.data, acceptanceId);
+      allow update, delete: if false;
+    }
+
+    // 15. Immutable Contract Audit Events (Append-Only)
+    function contractEventMatchesParent(inData) {
+      let ct = get(/databases/$(database)/documents/contracts/$(inData.contractId)).data;
+      return ct.clientId == inData.clientId
+        && ct.providerOwnerId == inData.providerOwnerId
+        && (ct.clientId == request.auth.uid || ct.providerOwnerId == request.auth.uid || isAdmin());
+    }
+
+    function canCreateContractEvent(inData, eventId) {
+      return isVerifiedUser()
+        && isValidId(eventId)
+        && isValidContractEvent(inData)
+        && inData.actorUid == request.auth.uid
+        && inData.createdAt == request.time
+        && exists(/databases/$(database)/documents/contracts/$(inData.contractId))
+        && contractEventMatchesParent(inData);
+    }
+
+    match /contractEvents/{eventId} {
+      allow get: if isValidId(eventId) && isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow create: if canCreateContractEvent(request.resource.data, eventId);
+      allow update, delete: if false;
+    }
+  }
+}

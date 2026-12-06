@@ -1,0 +1,64 @@
+rules_version = '2';
+
+// FESTIVA - Firebase Storage Security Rules
+// Optimizado para compatibilidad con bases de datos Firestore nombradas (evita limitaciones cross-database de la base (default)).
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Bloqueo global por defecto
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isTargetBucket() {
+      return bucket == 'gen-lang-client-0700778393.firebasestorage.app';
+    }
+
+    function isSignedInVerified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 128
+        && val.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidFileName(val) {
+      return val is string
+        && val.size() >= 1
+        && val.size() <= 180
+        && val.matches('^[a-zA-Z0-9._\\-]+$');
+    }
+
+    function isAllowedImage() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    // Ruta compatible con marketplaceService: providerListings/{providerId}/{listingId}/{fileName}
+    match /providerListings/{providerId}/{listingId}/{fileName} {
+      allow get: if isTargetBucket()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName);
+
+      allow list: if false;
+
+      allow create, update: if isTargetBucket()
+        && isSignedInVerified()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName)
+        && isAllowedImage();
+
+      allow delete: if isTargetBucket()
+        && isSignedInVerified()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName);
+    }
+  }
+}
